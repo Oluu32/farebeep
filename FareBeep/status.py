@@ -31,7 +31,9 @@ from FareBeep.models import StatusEvent, StatusWatch, User, utcnow
 logger = logging.getLogger("farebeep.status")
 
 # Statuses that actually matter to a passenger (aviationstack + naijaradar).
-NOTIFIABLE = {"delayed", "cancelled", "diverted", "incident", "landed"}
+# "incident" is deliberately left out until we know what NaijaRadar means
+# by it - the alert would go out as a bare caps word.
+NOTIFIABLE = {"delayed", "cancelled", "diverted", "landed"}
 
 # Lagos (WAT) has no DST, so a fixed +01:00 offset is exact for domestic flights.
 LAGOS_TZ = timezone(timedelta(hours=1))
@@ -177,7 +179,7 @@ class AviationstackClient:
         }
 
 
-def default_status_api():
+def default_status_api() -> "AviationstackClient | FlightStatusClient":
     """NaijaRadar delay feed when DELAY_API_KEY is set, else Aviationstack."""
     delay_feed = FlightStatusClient()
     if delay_feed.configured:
@@ -188,7 +190,8 @@ def default_status_api():
 class StatusService:
     """Owns the status_watch lifecycle and the push-on-change logic."""
 
-    def __init__(self, db: Session, api: AviationstackClient = None,
+    def __init__(self, db: Session,
+                 api: "AviationstackClient | FlightStatusClient" = None,
                  notifier=None, watch_lead_hours: int = None,
                  template_name: str = None, clock: Callable = None):
         self.db = db
