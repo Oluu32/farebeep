@@ -87,13 +87,12 @@ FareBeep/
                      admin cockpit (admin.html), logo + og.png social card
   tests/             37 files — see Tests below
   whatsapp/tests/    flow endpoint + router classification (9 tests)
-meta_flow_setup.py   create/refresh the Set-a-Beep WhatsApp Flow (draft only)
-set_flow_key.py      generate + upload the Flows RSA keypair
-submit_templates.py  submit the two outbound templates to Meta
-repoint_webhook.py   repoint the Meta webhook to a new deployment URL
+scripts/meta_flow_setup.py   create/refresh the Set-a-Beep WhatsApp Flow (draft only)
+scripts/set_flow_key.py      generate + upload the Flows RSA keypair
+scripts/submit_templates.py  submit the two outbound templates to Meta
+scripts/repoint_webhook.py   repoint the Meta webhook to a new deployment URL
 simulate_*.py        local rehearsals: full chat journey / Paystack webhook
 ops/                 read-only DB peeks (peek_beeps, probe_live_flow)
-start-dev.bat        Windows dev launcher: server + cloudflared tunnel
 ```
 
 ## Running it
@@ -117,9 +116,6 @@ python -m FareBeep.worker                          # + background loops
 python -m FareBeep.serve_all                       # everything in one process
 python -m FareBeep.poller                          # Telegram without a tunnel
 ```
-
-Windows shortcut: `start-dev.bat` opens the server plus a cloudflared
-tunnel for the Meta webhook.
 
 **Transport switching** — `MESSAGING_PROVIDER` picks the channel:
 `telegram` (fastest test path: Bot API, no approval), `meta` (WhatsApp
@@ -206,10 +202,10 @@ mocked Meta APIs).
 ## Go-live checklist (WhatsApp)
 
 1. Meta business verification → WABA production approval
-2. `python meta_flow_setup.py` (create flow) → publish it in Business Manager
-3. `python set_flow_key.py` (flows encryption keypair)
-4. `python repoint_webhook.py <url>` → set `BEEP_FLOW_MODE=published`
-5. `python submit_templates.py` → approve the two utility templates
+2. `python scripts/meta_flow_setup.py` (create flow) → publish it in Business Manager
+3. `python scripts/set_flow_key.py` (flows encryption keypair)
+4. `python scripts/repoint_webhook.py <url>` → set `BEEP_FLOW_MODE=published`
+5. `python scripts/submit_templates.py` → approve the two utility templates
 
 ## Privacy
 
