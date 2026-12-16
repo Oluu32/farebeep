@@ -13,7 +13,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent.parent
 ENV_PATH = ROOT / "FareBeep" / ".env"
 SCREENS = ROOT / "FareBeep" / "whatsapp" / "flow_screens.json"
 
