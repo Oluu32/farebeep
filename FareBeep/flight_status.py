@@ -29,6 +29,7 @@ Interface (stable - build against this):
 import logging
 import os
 import re
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -36,6 +37,9 @@ logger = logging.getLogger("farebeep.flight_status")
 
 DEFAULT_BASE_URL = "https://api.naijaradar.ng"
 SOURCE_NAME = "naijaradar"
+
+# Lagos (WAT) has no DST, so a fixed +01:00 offset is exact for local dates.
+LAGOS_TZ = timezone(timedelta(hours=1))
 
 # Values NaijaRadar uses for "not published" - treat them as unknown.
 _EMPTY_MARKERS = {"n/a", "na", "null", "none", "-"}
@@ -80,6 +84,24 @@ def _normalize_flight_no(value) -> str:
     return re.sub(r"\s+", "", str(value or "")).upper()
 
 
+def _lagos_date(iso_text):
+    """'2026-12-16T23:30:00Z' -> '2026-12-17' in Lagos (WAT) time.
+
+    Departure times come back in UTC; a flight at 00:30 WAT shows as 23:30Z
+    the day before, so compare on the Lagos calendar date, not the UTC one.
+    Returns None when the value is missing or unparseable.
+    """
+    if not iso_text:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(iso_text).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(LAGOS_TZ).date().isoformat()
+
+
 class FlightStatusClient:
     """NaijaRadar delay-feed client. Fails loud until DELAY_API_KEY is set."""
 
@@ -88,7 +110,9 @@ class FlightStatusClient:
         self.base_url = (base_url or os.getenv("DELAY_API_URL")
                          or DEFAULT_BASE_URL).rstrip("/")
         self.api_key = api_key or os.getenv("DELAY_API_KEY")
-        self._http = http_client or httpx.Client(timeout=12.0)
+        # None = open a short-lived client per call (and close it), so a
+        # StatusService built per request never leaks an open connection pool.
+        self._http = http_client
 
     @property
     def configured(self) -> bool:
@@ -104,11 +128,16 @@ class FlightStatusClient:
 
     def _get(self, path: str, params: dict = None) -> dict:
         """One authenticated GET. Raises FlightStatusError on any failure."""
+        url = f"{self.base_url}{path}"
+        headers = {"X-API-Key": self.api_key or ""}
         try:
-            resp = self._http.get(
-                f"{self.base_url}{path}",
-                params=params or None,
-                headers={"X-API-Key": self.api_key or ""})
+            if self._http is not None:
+                resp = self._http.get(url, params=params or None,
+                                      headers=headers)
+            else:
+                with httpx.Client(timeout=12.0) as http:
+                    resp = http.get(url, params=params or None,
+                                    headers=headers)
             resp.raise_for_status()
             payload = resp.json()
         except Exception as e:
@@ -129,16 +158,16 @@ class FlightStatusClient:
         def row_code(row):
             return _normalize_flight_no(_dig(row, "flight", "iata"))
 
+        # Only a row whose flight code matches is this flight. A row with no
+        # code is never assumed to be ours - that would show a passenger
+        # another flight's delay.
         same = [r for r in rows if row_code(r) == flight_no]
         if not same:
-            same = [r for r in rows if not row_code(r)]
-        if not same:
             return None
-        # Prefer the row whose departure date is the requested day; the API
-        # filters by date server-side, so otherwise trust what came back.
+        # Prefer the row departing on the requested Lagos calendar date.
         for row in same:
-            dep_time = str(_dig(row, "route", "origin", "departure_time") or "")
-            if dep_time.startswith(flight_date):
+            dep_time = _dig(row, "route", "origin", "departure_time")
+            if _lagos_date(dep_time) == flight_date:
                 return row
         return same[0]
 
@@ -262,7 +291,8 @@ class FlightStatusClient:
             "status": condition.lower() if condition else None,
             "scheduled_departure": dep_sched,
             "estimated_departure": dep_est,
-            "actual_departure": dep_actual or dep_est,
+            # Only the published actual time; an estimate is not a departure.
+            "actual_departure": dep_actual,
             "scheduled_arrival": arr_sched,
             "estimated_arrival": arr_est,
             "delay_minutes": delay,

@@ -96,7 +96,9 @@ def test_get_status_reads_search_then_detail():
     assert result["status"] == "delayed"
     assert result["delay_minutes"] == 45
     assert result["scheduled_departure"] == "2026-12-16T07:00:00Z"
-    assert result["actual_departure"] == "2026-12-16T07:45:00Z"
+    assert result["estimated_departure"] == "2026-12-16T07:45:00Z"
+    # detail has actual: None - an estimate must not pose as a departure
+    assert result["actual_departure"] is None
     assert result["dep_gate"] == "B12"
     assert result["dep_terminal"] == "1D"
     assert result["arr_gate"] is None          # null stays unknown
@@ -120,6 +122,31 @@ def test_other_flight_number_in_rows_is_ignored():
         return httpx.Response(200, json=payload)
 
     assert _client(handler).get_status("P47120", "2026-12-16") is None
+
+
+def test_row_without_flight_code_is_ignored():
+    payload = _search_payload()
+    del payload["data"][0]["flight"]
+
+    def handler(request):
+        return httpx.Response(200, json=payload)
+
+    # never fall back to an unidentified row - that could be another flight
+    assert _client(handler).get_status("P47120", "2026-12-16") is None
+
+
+def test_utc_previous_day_matches_lagos_date():
+    # 00:30 WAT on the 17th comes back as 23:30Z on the 16th
+    payload = _search_payload()
+    payload["data"][0]["route"]["origin"]["departure_time"] = \
+        "2026-12-16T23:30:00.000Z"
+
+    def handler(request):
+        if request.url.path == "/v1/flights":
+            return httpx.Response(200, json=payload)
+        return httpx.Response(200, json=_detail_payload())
+
+    assert _client(handler).get_status("P47120", "2026-12-17") is not None
 
 
 def test_detail_failure_falls_back_to_search_row():
