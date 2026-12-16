@@ -21,7 +21,7 @@ from pathlib import Path
 
 from FareBeep.iata import _AIRPORT_MAP, IATA_TO_CITY
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "FareBeep" / "whatsapp" / "flow_screens.json"
 
 
