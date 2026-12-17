@@ -25,11 +25,14 @@ import httpx
 from sqlalchemy.orm import Session
 
 from FareBeep.config import AVIATIONSTACK_API_KEY, STATUS_WATCH_LEAD_HOURS
+from FareBeep.flight_status import FlightStatusClient
 from FareBeep.models import StatusEvent, StatusWatch, User, utcnow
 
 logger = logging.getLogger("farebeep.status")
 
-# Statuses that actually matter to a passenger (per aviationstack).
+# Statuses that actually matter to a passenger (aviationstack + naijaradar).
+# "incident" is deliberately left out until we know what NaijaRadar means
+# by it - the alert would go out as a bare caps word.
 NOTIFIABLE = {"delayed", "cancelled", "diverted", "landed"}
 
 # Lagos (WAT) has no DST, so a fixed +01:00 offset is exact for domestic flights.
@@ -176,14 +179,23 @@ class AviationstackClient:
         }
 
 
+def default_status_api() -> "AviationstackClient | FlightStatusClient":
+    """NaijaRadar delay feed when DELAY_API_KEY is set, else Aviationstack."""
+    delay_feed = FlightStatusClient()
+    if delay_feed.configured:
+        return delay_feed
+    return AviationstackClient()
+
+
 class StatusService:
     """Owns the status_watch lifecycle and the push-on-change logic."""
 
-    def __init__(self, db: Session, api: AviationstackClient = None,
+    def __init__(self, db: Session,
+                 api: "AviationstackClient | FlightStatusClient" = None,
                  notifier=None, watch_lead_hours: int = None,
                  template_name: str = None, clock: Callable = None):
         self.db = db
-        self.api = api or AviationstackClient()
+        self.api = api or default_status_api()
         self.notifier = notifier
         self.watch_lead_hours = watch_lead_hours or STATUS_WATCH_LEAD_HOURS
         self.template_name = template_name
